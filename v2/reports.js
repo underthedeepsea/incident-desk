@@ -10,7 +10,6 @@ window.createIncidentReports = ({ main, snapshot, title, icon, escape: esc, sour
   const filterByPage = new Map();
   const state = { page: '', filters: null, day: '', kind: 'added', seconds: 30, focus: '', confirmed: new Map(), ignored: new Set(), groups: new Map() };
   const linkPermission = 'ticket.links';
-  const bindingCookie = '__Host-incident_session_binding=';
   let pendingConfirmation;
 
   const at = () => F.now(snapshot());
@@ -168,7 +167,8 @@ window.createIncidentReports = ({ main, snapshot, title, icon, escape: esc, sour
     const eventId = D.valueOf(record, D.ID);
     return `<li><time datetime="${new Date(time).toISOString()}">${R.stamp(time)}</time>${sourceBadge(record.source)}
       <div><button type="button" class="ticket-link" data-action="open-ticket" data-uid="${esc(record.uid)}">${esc(D.valueOf(record, D.SYMPTOM) || eventId)}</button>
-      <span class="ticket-id">${esc(eventId)} · ${record.work.priority} · ${F.statuses[record.work.status]}</span></div></li>`;
+      <span class="ticket-id">${esc(eventId)} · ${record.work.priority} · ${F.statuses[record.work.status]}</span>
+      ${allowed('problem.manage') ? `<a class="text-link" href="#problems?ticket=${encodeURIComponent(record.uid)}">去问题管理核对</a>` : ''}</div></li>`;
   }
 
   function associationGroup(group, active) {
@@ -233,9 +233,7 @@ window.createIncidentReports = ({ main, snapshot, title, icon, escape: esc, sour
       // A delayed successful response can predate a role revocation or a cookie change.
       if (!await check() || !await check() || !isCurrentConfirmation(attempt)) return;
       // Read the browser's current binding just before committing, even if the tab never lost focus.
-      const currentBinding = document.cookie.split(';').map((cookie) => cookie.trim())
-        .find((cookie) => cookie.startsWith(bindingCookie));
-      if (currentBinding !== bindingCookie + attempt.sessionKey) {
+      if (!D.sessionMatches(attempt)) {
         notify('未确认关联。请重新登录后再试。', 'alert');
         return;
       }

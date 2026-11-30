@@ -1,0 +1,59 @@
+.problem-filters, .problem-context, .problem-card { padding: 16px 18px; margin-bottom: 13px; }
+.problem-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.problem-context, .problem-phase, .problem-line, .problem-card-heading {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+}
+.problem-phase { margin-bottom: 13px; }
+.problem-phase .problem-buttons { align-items: center; }
+.problem-buttons { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.problem-card h2 { font-size: 16px; }
+.problem-card h3, .problem-ticket-panel h4 { font-size: 13px; }
+.problem-card .quiet, .problem-ticket-panel .quiet { font-size: 12px; line-height: 1.55; }
+.problem-list, .problem-related, .problem-actions { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.problem-list-row {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) max-content minmax(0, .8fr) minmax(0, 1fr);
+  align-items: center; gap: 12px; padding: 13px 16px; font-size: 12px; color: var(--muted);
+}
+.problem-list-row:hover, .problem-list-row:focus-visible { border-color: var(--accent-dark); }
+.problem-list-row strong { color: var(--ink); overflow-wrap: anywhere; font-size: 14px; }
+.problem-pill { width: max-content; max-width: 100%; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 650; }
+.phase-remediation, .verification-pending { color: #854813; background: #fff2e1; }
+.phase-observing { color: #245665; background: #e9f3f6; }
+.phase-closed, .verification-passed { color: #286044; background: #e7f3e9; }
+.verification-failed, .problem-overdue { color: #9c3927; background: #fbece7; }
+.problem-overdue { border-radius: 4px; padding: 2px 5px; }
+.problem-values { display: grid; gap: 8px; margin: 10px 0 0; }
+.problem-values > div { display: grid; grid-template-columns: minmax(95px, .35fr) minmax(0, 1fr); gap: 7px 12px; }
+.problem-values dt { color: var(--muted); font-size: 12px; }
+.problem-values dd, .problem-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.problem-values dd, .problem-notes, .problem-context p { font-size: 13px; line-height: 1.55; }
+.problem-link-columns { display: grid; gap: 13px; margin-top: 10px; }
+.problem-link-columns h3, .problem-ticket-panel h4 { margin-block: 2px 5px; }
+.problem-related li, .problem-actions li {
+  display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; min-width: 0;
+}
+.problem-ticket-panel .problem-related { margin-bottom: 10px; }
+.problem-ticket-panel .button { margin-top: 8px; }
+.problem-actions { margin-top: 10px; }
+.problem-actions .problem-values { margin-top: 0; }
+.problem-old-round { margin-top: 12px; }
+.problem-old-round summary { cursor: pointer; font-weight: 650; color: var(--accent-dark); }
+.problem-audit { margin-top: 12px; }
+.problem-audit .problem-values { margin-top: 5px; }
+.problem-editor form { display: grid; gap: 10px; margin-top: 12px; max-width: 720px; }
+.problem-editor :is(input, select, textarea) { width: 100%; max-width: 100%; }
+.problem-ticket-preview { border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
+.problem-ticket-preview .problem-values { margin-top: 0; }
+.problem-ticket-preview .ticket-link { margin-top: 5px; }
+.problem-list-row > *, .problem-line > * { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .problem-list-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 7px 10px; }
+  .problem-list-row > :last-child { grid-column: 1 / -1; }
+  .problem-card, .problem-filters, .problem-context { padding: 11px 12px; }
+}
+@media (max-width: 450px) {
+  #navigation:has(.account-nav-link) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #navigation .nav-link svg { display: none; }
+  .problem-values > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .problem-filters { grid-template-columns: minmax(0, 1fr); }
+}

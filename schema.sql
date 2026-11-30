@@ -1,4 +1,4 @@
--- Baseline SQLite schema. database.cjs applies the version-2 role migration within the same transaction.
+-- Baseline SQLite schema. database.cjs applies newer migrations within the same transaction.
 CREATE TABLE workspace (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     revision INTEGER NOT NULL CHECK (revision >= 0),

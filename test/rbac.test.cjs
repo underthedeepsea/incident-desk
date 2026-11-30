@@ -200,7 +200,7 @@ test('schema-1 upgrade and backup restore preserve records, identities, password
 
   async function checkPreserved(current) {
     const source = new DatabaseSync(current, { readOnly: true });
-    assert.equal(source.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(source.prepare('PRAGMA user_version').get().user_version, 3);
     assert.equal(source.prepare('PRAGMA foreign_key_check').get(), undefined);
     const preserved = source.prepare('SELECT * FROM accounts ORDER BY id').all();
     assert.deepEqual(preserved.map((row) => [row.id, row.role, row.custom_role_id, row.password_hash]),

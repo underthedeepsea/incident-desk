@@ -260,6 +260,11 @@ const incidentData = (() => {
 
   let pageSession;
   function bindSession(account) { pageSession = account.sessionKey; }
+  function sessionMatches(account) {
+    const prefix = '__Host-incident_session_binding=';
+    return Boolean(account?.sessionKey) && document.cookie.split(';').map((cookie) => cookie.trim())
+      .find((cookie) => cookie.startsWith(prefix)) === prefix + account.sessionKey;
+  }
 
   function watchSession(account) {
     bindSession(account);
@@ -319,7 +324,7 @@ const incidentData = (() => {
   const read = async () => (await request('workspace')).snapshot;
 
   return { ID, STATUS, SYMPTOM, ROOT, BU, ANONYMOUS, sources, stages, pad, shiftDay, datePart, timePart, statusKey, valueOf, isBlank, fieldName, identity, getTime, newUid,
-    readCsv, readRows, planImport, applyImport, read, request, bindSession, watchSession };
+    readCsv, readRows, planImport, applyImport, read, request, bindSession, watchSession, sessionMatches };
 })();
 if (typeof module === 'object' && module.exports) module.exports = incidentData;
 else window.IncidentData = incidentData;

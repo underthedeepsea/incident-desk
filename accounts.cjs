@@ -206,8 +206,8 @@ function createAccounts(db) {
         return establish(byId.get(active.id), at);
       });
     },
-    people() {
-      return assignableAccounts.all(permission.action).map((row) => ({ ...identity(row), assignable: Boolean(row.assignable) }));
+    people(forPermission = permission.action) {
+      return assignableAccounts.all(forPermission).map((row) => ({ ...identity(row), assignable: Boolean(row.assignable) }));
     },
     canAssign(id) {
       return typeof id === 'string' && Boolean(assignableAccount.get(id, permission.action));

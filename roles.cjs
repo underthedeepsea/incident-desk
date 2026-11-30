@@ -5,7 +5,7 @@ const { RequestError } = require('./commands.cjs');
 
 const permission = Object.freeze({
   view: 'view', create: 'ticket.create', fields: 'ticket.fields', action: 'ticket.action', links: 'ticket.links',
-  csv: 'csv.import', manage: 'accounts.manage'
+  csv: 'csv.import', problems: 'problem.manage', manage: 'accounts.manage'
 });
 const businessPermissions = [
   { id: permission.view, name: '查看工作台、工单、时间线与导入批次' },
@@ -13,7 +13,8 @@ const businessPermissions = [
   { id: permission.fields, name: '编辑来源字段' },
   { id: permission.action, name: '处置工单与转派负责人' },
   { id: permission.links, name: '建立或解除工单关联' },
-  { id: permission.csv, name: '表格导入（可新建工单和更新来源字段）' }
+  { id: permission.csv, name: '表格导入（可新建工单和更新来源字段）' },
+  { id: permission.problems, name: '管理问题单与验证整改' }
 ];
 const businessIds = businessPermissions.map(({ id }) => id);
 const builtins = [
@@ -35,12 +36,25 @@ function migrateRoles(db) {
     ) STRICT;
     CREATE TABLE custom_role_permissions (
       role_id TEXT NOT NULL REFERENCES custom_roles(id),
-      permission TEXT NOT NULL CHECK (permission IN ('${businessIds.slice(1).join("', '")}')),
+      permission TEXT NOT NULL CHECK (permission IN ('${businessIds.slice(1, -1).join("', '")}')),
       PRIMARY KEY (role_id, permission)
     ) STRICT;
     ALTER TABLE accounts ADD COLUMN custom_role_id TEXT REFERENCES custom_roles(id)
       CHECK (custom_role_id IS NULL OR role = 'reader');
     CREATE INDEX accounts_by_custom_role ON accounts(custom_role_id) WHERE custom_role_id IS NOT NULL;
+  `);
+}
+
+function migrateProblemPermission(db) {
+  db.exec(`
+    ALTER TABLE custom_role_permissions RENAME TO old_custom_role_permissions;
+    CREATE TABLE custom_role_permissions (
+      role_id TEXT NOT NULL REFERENCES custom_roles(id),
+      permission TEXT NOT NULL CHECK (permission IN ('${businessIds.slice(1).join("', '")}')),
+      PRIMARY KEY (role_id, permission)
+    ) STRICT;
+    INSERT INTO custom_role_permissions SELECT role_id, permission FROM old_custom_role_permissions;
+    DROP TABLE old_custom_role_permissions;
   `);
 }
 
@@ -107,4 +121,4 @@ function createRoles(db) {
   };
 }
 
-module.exports = { permission, businessPermissions, migrateRoles, createRoles };
+module.exports = { permission, businessPermissions, migrateRoles, migrateProblemPermission, createRoles };

@@ -11,6 +11,7 @@
   const pages = {
     dashboard: { title: '值班工作台', nav: '值班工作台', icon: 'overview' },
     tickets: { title: '工单列表', nav: '工单列表', icon: 'list' },
+    problems: { title: '问题管理', nav: '问题管理', icon: 'pulse' },
     import: { title: '表格导入', nav: '表格导入', icon: 'upload' },
     batches: { title: '导入批次', nav: '导入批次', icon: 'file' }
   };
@@ -58,12 +59,15 @@
     main, snapshot: () => state.snapshot, title: titleMarkup, icon, escape: esc, sourceOptions, emptyState, table,
     dayLabel, ownerName, sourceBadge, allowed, notify, compactPlot
   });
+  const problems = window.createIncidentProblems({
+    main, dialog, snapshot: () => state.snapshot, acceptSnapshot, title: titleMarkup, escape: esc, emptyState, notify, workBadge
+  });
   let toastTimer;
   let ticketResultCount = 0;
 
   function acceptSnapshot(snapshot) {
     const current = state.snapshot;
-    if (current && snapshot.revision < current.revision) return;
+    if (current && (snapshot.revision < current.revision || snapshot.problemRevision < current.problemRevision)) return;
     const observedAt = performance.now();
     // Snapshots are versioned by data changes, but reads also carry a sample of the live clock.
     const at = Math.max(F.now(snapshot, observedAt), current ? F.now(current, observedAt) : -Infinity);
@@ -513,7 +517,7 @@
     }
   }
 
-  const detailTabs = { action: '处置台', context: '告警上下文', timeline: '时间线', links: '关联工单', fields: '来源数据' };
+  const detailTabs = { action: '处置台', context: '告警上下文', timeline: '时间线', links: '关联工单', problems: '问题单', fields: '来源数据' };
   const operationFields = {
     pause: '挂起原因', note: '处置记录', verify: '验证依据与待检查项', close: '验证结果', reject: '验证未通过的原因', reopen: '重开原因'
   };
@@ -654,7 +658,7 @@
       ${allowed('ticket.links') && candidates.length ? `<form id="link-form"><label class="editor-field"><span>选择另一条工单</span><select name="target" required><option value="">请选择工单</option>${candidates.map((item) => `<option value="${esc(item.uid)}">${esc(D.sources[item.source].short + ' · ' + D.valueOf(item, D.ID) + ' · ' + D.valueOf(item, D.SYMPTOM))}</option>`).join('')}</select></label><button type="submit" class="button primary">${icon('plus', 16)}建立关联</button></form>` : ''}</section>`;
   }
   function renderDetail(record, editor) {
-    const views = { action: actionView, context: contextView, timeline: timelineView, links: linksView };
+    const views = { action: actionView, context: contextView, timeline: timelineView, links: linksView, problems: problems.ticketPanel };
     dialog.innerHTML = `<div class="ticket-editor has-detail">${detailHeader(record, editor)}<div class="drawer-body detail-body">${views[editor.tab](record, editor)}</div>
       <div class="drawer-footer"><p id="editor-error" class="form-error" role="alert" hidden></p><div>${button('close-editor', '完成查看')}</div></div></div>`;
   }
@@ -830,6 +834,7 @@
     document.querySelector('#account-role').title = account.roleName;
     if (state.page === 'dashboard') renderDashboard();
     if (state.page === 'tickets') renderTickets();
+    if (state.page === 'problems') problems.render();
     if (state.page === 'import') renderImport();
     if (state.page === 'batches') renderBatches();
     if (Object.hasOwn(extraPages, state.page)) reports.render(state.page);
@@ -844,12 +849,15 @@
     }
     const changed = state.page !== path;
     state.page = path;
-    if (Object.hasOwn(extraPages, path)) reports.enter(path, new URLSearchParams(query));
+    const params = new URLSearchParams(query);
+    if (Object.hasOwn(extraPages, path)) reports.enter(path, params);
+    if (path === 'problems') problems.enter(params);
     render();
-    if (changed) {
+    if (changed || path === 'problems') {
       window.scrollTo(0, 0);
       main.focus({ preventScroll: true });
     }
+    if (path === 'problems') problems.scrollToRound();
   }
   function clearFilters() {
     state.filters = { query: '', source: '', status: '', priority: '', queue: '', page: 1 };
@@ -868,6 +876,7 @@
       if (state.end === date.max) state.end = F.day(at);
       renderDashboard(at);
     }
+    if (state.page === 'problems') problems.refreshClock(at);
     const clock = main.querySelector('#duty-clock');
     if (clock) clock.textContent = F.stamp(at);
     for (const counter of main.querySelectorAll('[data-queue]')) {
@@ -967,6 +976,7 @@
         openEditor();
         break;
       case 'association-ticket':
+      case 'problem-ticket':
         event.preventDefault();
         if (!state.editor?.waiting) {
           dialog.close();

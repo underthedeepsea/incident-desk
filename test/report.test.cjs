@@ -159,7 +159,7 @@ test('production HTTPS report, dashboard grid, drill-down, filtered CSVs and pri
   await login(page, 'report-reader', true);
   await heading(page, '工单报表').waitFor();
   assert.equal(page.url(), reportUrl);
-  assert.deepEqual(await menu(page), ['值班工作台', '工单列表', '导入批次']);
+  assert.deepEqual(await menu(page), ['值班工作台', '工单列表', '问题管理', '导入批次']);
   const cookie = (await context.cookies()).find(({ name }) => name === '__Host-incident_session');
   assert.deepEqual([cookie.secure, cookie.httpOnly, cookie.sameSite], [true, true, 'Strict']);
   assert.equal((await context.request.get(s.origin + '/accounts')).status(), 403);

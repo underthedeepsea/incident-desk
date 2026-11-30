@@ -45,14 +45,14 @@ async function testService(t) {
   await once(proxy, 'listening');
   const origin = `https://127.0.0.1:${proxy.address().port}`;
 
-  async function start(path = filename) {
+  async function start(path = filename, nodeArgs = []) {
     const reservation = httpServer();
     reservation.listen(0, '127.0.0.1');
     await once(reservation, 'listening');
     port = reservation.address().port;
     await new Promise((resolve) => reservation.close(resolve));
     const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), INCIDENT_DB: path, PUBLIC_ORIGIN: origin };
-    service = spawn(process.execPath, [join(root, 'server.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    service = spawn(process.execPath, [...nodeArgs, join(root, 'server.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let diagnostics = '';
     service.stderr.on('data', (chunk) => { diagnostics += chunk; });
     const deadline = Date.now() + 8000;

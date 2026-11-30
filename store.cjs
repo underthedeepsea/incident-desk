@@ -3,6 +3,8 @@
 const D = require('./v2/data.js');
 const F = require('./v2/workflow.js');
 const { transaction } = require('./database.cjs');
+const { createProblems } = require('./problems.cjs');
+const { permission } = require('./roles.cjs');
 
 const workFields = {
   status: '处置状态', owner: '负责人', priority: '优先级', impact: '业务影响',
@@ -10,10 +12,11 @@ const workFields = {
 };
 
 class StaleRevision extends Error {
-  constructor(state, account) {
+  constructor(state, account, scope = 'tickets') {
     super('Workspace revision changed');
     this.state = state;
     this.account = account;
+    this.scope = scope;
   }
 }
 
@@ -28,6 +31,7 @@ function diffObject(area, before, after) {
 }
 
 function createStore(db, accounts) {
+  const problems = createProblems(db, accounts);
   const workspace = db.prepare('SELECT revision, clock_at AS clockAt FROM workspace WHERE singleton = 1');
   const revision = db.prepare('UPDATE workspace SET revision = ?, clock_at = ? WHERE singleton = 1');
   const tickets = db.prepare('SELECT * FROM tickets ORDER BY sort_key');
@@ -60,7 +64,7 @@ function createStore(db, accounts) {
       }
     }));
     return {
-      ...workspace.get(), records, links: links.all(),
+      ...workspace.get(), ...problems.read(), records, links: links.all(),
       batches: batches.all().map((row) => JSON.parse(row.batch_json))
     };
   }
@@ -123,6 +127,20 @@ function createStore(db, accounts) {
         const viewer = accounts.context(sessionToken, permission);
         return operation(read(), viewer);
       }, 'BEGIN');
+    },
+    changeProblem(sessionToken, command) {
+      return transaction(db, () => {
+        const account = accounts.context(sessionToken, permission.problems);
+        const previous = problems.replay(command, account);
+        const before = read();
+        if (previous) return { id: previous, changed: false, replayed: true, state: before, account };
+        if (before.problemRevision !== command.problemRevision ||
+            (command.ticketRevision !== null && before.revision !== command.ticketRevision)) {
+          throw new StaleRevision(before, account, 'problems');
+        }
+        const result = problems.apply(before, command, account, F.now(before));
+        return { ...result, replayed: false, state: result.changed ? read() : before, account };
+      });
     },
     change(sessionToken, permission, expectedRevision, transform) {
       return transaction(db, () => {

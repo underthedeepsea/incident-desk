@@ -10,6 +10,7 @@ const { permission } = require('./roles.cjs');
 const { limits, settings } = require('./settings.cjs');
 const { RequestError, revisionOf, findTicket, changeWork, editFields, changeLinks, createImporter } = require('./commands.cjs');
 const F = require('./v2/workflow.js');
+const { findProblem, problemCommand } = require('./problems.cjs');
 
 const cookieName = '__Host-incident_session';
 const bindingCookieName = '__Host-incident_session_binding';
@@ -38,6 +39,8 @@ const files = {
   '/v2/report-data.js': ['report-data.js', 'text/javascript'],
   '/v2/reports.js': ['reports.js', 'text/javascript'],
   '/v2/reports.css': ['reports.css', 'text/css'],
+  '/v2/problems.js': ['problems.js', 'text/javascript'],
+  '/v2/problems.css': ['problems.css', 'text/css'],
   '/v2/app.js': ['app.js', 'text/javascript']
 };
 
@@ -97,7 +100,10 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
   function snapshot(state, account) {
     const owners = new Set(state.records.map((record) => record.work.owner));
     const people = accounts.people().filter((person) => owners.has(person.id) || (account.permissions.includes(permission.action) && person.assignable));
-    return { ...state, account, people, slaHours, clock: { at: F.now(state), fixed: false } };
+    const problemOwners = new Set(state.problems.flatMap((problem) => [problem.owner, ...problem.actions.map(({ owner }) => owner)]));
+    const problemPeople = accounts.people(permission.problems).filter((person) =>
+      problemOwners.has(person.id) || (account.permissions.includes(permission.problems) && person.assignable));
+    return { ...state, account, people, problemPeople, slaHours, clock: { at: F.now(state), fixed: false } };
   }
   function mutate(token, required, payload, operation) {
     const { state, uid, changed, batch, account } = store.change(token, required, revisionOf(payload),
@@ -206,6 +212,7 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
         send(response, role ? 200 : 201, { role: accounts.saveRole(token, input, role?.[1]) });
         return;
       }
+      const problem = /^\/api\/problems(?:\/([\w-]+))?$/u.exec(key);
       if (get) {
         const view = (operation) => send(response, 200, store.view(token, permission.view, operation), {}, head);
         if (key === '/api/workspace') {
@@ -216,12 +223,23 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
           view(({ revision, records }) => ({ revision, records }));
           return;
         }
+        if (problem) {
+          view((state) => problem[1]
+            ? { problemRevision: state.problemRevision, problem: findProblem(state, problem[1]) }
+            : { problemRevision: state.problemRevision, problems: state.problems });
+          return;
+        }
         const ticket = /^\/api\/tickets\/([\w-]+)(?:\/(links))?$/u.exec(key);
         if (ticket) {
           view((state) => {
             const record = findTicket(state, ticket[1]);
             const links = state.links.filter((link) => link.left === record.uid || link.right === record.uid);
-            return { revision: state.revision, record: ticket[2] ? undefined : record, links };
+            const problems = ticket[2] ? undefined : state.problems.flatMap(({ id, title, status, tickets, history }) => {
+              const decision = tickets.find((item) => item.uid === record.uid) ?? null;
+              const events = history.filter(({ details }) => details.ticket?.uid === record.uid);
+              return decision || events.length ? [{ id, title, status, decision, history: events }] : [];
+            });
+            return { revision: state.revision, record: ticket[2] ? undefined : record, links, problems };
           });
           return;
         }
@@ -252,6 +270,13 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
         accounts.context(token, permission.view);
       }
       if (request.method === 'POST') {
+        if (problem) {
+          accounts.context(token, permission.problems);
+          const payload = await jsonBody(request, 128 * 1024);
+          const { id, changed, replayed, state, account } = store.changeProblem(token, problemCommand(problem[1], payload));
+          send(response, !problem[1] && !replayed ? 201 : 200, { id, changed, replayed, snapshot: snapshot(state, account) });
+          return;
+        }
         if (key === '/api/tickets') {
           accounts.context(token, permission.create);
           const payload = await jsonBody(request, limits.bodyBytes);
@@ -294,7 +319,8 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
       request.resume();
       if (response.headersSent || request.aborted || response.destroyed) return;
       if (error instanceof StaleRevision) {
-        send(response, 409, { code: 'stale', message: '工单已更新，请载入最新数据后重试。', snapshot: snapshot(error.state, error.account) });
+        const message = error.scope === 'problems' ? '问题单或相关工单已更新，请查看最新数据。' : '工单已更新，请载入最新数据后重试。';
+        send(response, 409, { code: 'stale', message, snapshot: snapshot(error.state, error.account) });
       } else if (error instanceof RequestError) {
         send(response, error.status, { code: error.code, message: error.message }, {}, head);
       } else {
