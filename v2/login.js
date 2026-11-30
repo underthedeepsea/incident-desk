@@ -6,7 +6,9 @@
   const passwordForm = document.querySelector('#password-form');
   const heading = document.querySelector('#login-heading');
   const message = document.querySelector('#login-error');
-  const changing = new URLSearchParams(window.location.search).get('password') === '1';
+  const params = new URLSearchParams(window.location.search);
+  const changing = params.get('password') === '1';
+  const report = params.get('next') === 'report';
 
   if (changing) {
     loginForm.hidden = true;
@@ -35,7 +37,8 @@
       if (form === passwordForm && data.password !== data.confirmation) throw new Error('两次输入的新密码不一致。');
       delete data.confirmation;
       const { account } = await D.request(form === loginForm ? 'session/login' : 'session/password', data);
-      window.location.replace(account.mustChange ? '/login?password=1' : '/v2/');
+      const passwordPath = report ? '/login?password=1&next=report' : '/login?password=1';
+      window.location.replace(account.mustChange ? passwordPath : report ? '/v2/report' : '/v2/');
     } catch (error) {
       message.textContent = error.message;
       message.hidden = false;

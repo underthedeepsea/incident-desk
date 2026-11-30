@@ -3,6 +3,7 @@
 (() => {
   const D = window.IncidentData;
   const F = window.IncidentFlow;
+  const R = window.IncidentReportData;
   const main = document.querySelector('#main');
   const navigation = document.querySelector('#navigation');
   const dialog = document.querySelector('#ticket-dialog');
@@ -13,6 +14,7 @@
     import: { title: '表格导入', nav: '表格导入', icon: 'upload' },
     batches: { title: '导入批次', nav: '导入批次', icon: 'file' }
   };
+  const extraPages = { report: { title: '工单报表' }, association: { title: '同集群时间预关联' } };
   const icons = {
     account: '<circle cx="12" cy="8" r="3.2"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2z"/>',
     overview: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.35"/>',
@@ -43,7 +45,7 @@
   const number = new Intl.NumberFormat('zh-CN');
   const state = {
     snapshot: null, page: 'dashboard', range: 14, end: "", distribution: 'source',
-    filters: { query: '', source: '', status: '', queue: '', page: 1 }, batchId: '',
+    filters: { query: '', source: '', status: '', priority: '', queue: '', page: 1 }, batchId: '',
     upload: { source: '', doc: null, sheet: '', sheets: [], result: null, plan: null, waiting: false, committing: false, sequence: 0, error: '', choices: new Map() },
     editor: null
   };
@@ -52,6 +54,10 @@
   const canSaveSource = (editor) => allowed(editor.uid ? 'ticket.fields' : 'ticket.create');
   const pageSize = 10;
   const compactPlot = window.matchMedia('(max-width: 625px)');
+  const reports = window.createIncidentReports({
+    main, snapshot: () => state.snapshot, title: titleMarkup, icon, escape: esc, sourceOptions, emptyState, table,
+    dayLabel, ownerName, sourceBadge, allowed, notify, compactPlot
+  });
   let toastTimer;
   let ticketResultCount = 0;
 
@@ -64,8 +70,8 @@
     state.snapshot = { ...snapshot, clock: { ...snapshot.clock, at }, receivedAt: observedAt };
     F.setSla(snapshot.slaHours);
   }
-  function notify(message) {
-    toast.innerHTML = icon('check') + `<span>${esc(message)}</span>`;
+  function notify(message, glyph = 'check') {
+    toast.innerHTML = icon(glyph) + `<span>${esc(message)}</span>`;
     toast.hidden = false;
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { toast.hidden = true; }, 4200);
@@ -125,10 +131,10 @@
     const deadline = F.sla(work, at);
     return `<span class="deadline deadline-${deadline.status}" data-sla-end="${deadline.end}" data-sla-closed="${deadline.status === 'closed'}" title="处置截止 ${F.stamp(deadline.end)}">${deadlineLabel(work, at)}</span>`;
   }
-  function table(records, at, full = false) {
+  function table(records, at, full = false, extra = null) {
     if (!records.length) return emptyState('没有符合条件的工单', full ? '可以调整搜索关键词或筛选条件。' : '当前队列暂无待处理工单。');
     return `<div class="table-scroll"><table class="tickets-table duty-table">
-      <thead><tr><th scope="col">故障工单</th><th scope="col">告警来源</th><th scope="col">工单状态</th><th scope="col">负责人</th><th scope="col">处置时限</th>${full ? '<th scope="col">来源状态</th>' : ''}<th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+      <thead><tr><th scope="col">故障工单</th><th scope="col">告警来源</th><th scope="col">工单状态</th><th scope="col">负责人</th><th scope="col">处置时限</th>${full ? '<th scope="col">来源状态</th>' : ''}${extra ? `<th scope="col">${extra.label}</th>` : ''}<th scope="col"><span class="sr-only">操作</span></th></tr></thead>
       <tbody>${records.map((record) => {
         const id = D.valueOf(record, D.ID);
         const work = record.work;
@@ -136,6 +142,7 @@
           <td class="ticket-name"><div class="duty-ticket"><span>${priorityBadge(work.priority)}</span><div><button type="button" class="ticket-link" data-action="open-ticket" data-uid="${esc(record.uid)}">${esc(D.valueOf(record, D.SYMPTOM) || id)}</button><span class="ticket-id">${esc(id)}</span></div></div></td>
           <td>${sourceBadge(record.source)}</td><td>${workBadge(work)}</td><td>${esc(ownerName(work))}</td><td>${deadlineBadge(work, at)}</td>
           ${full ? `<td>${statusBadge(D.valueOf(record, D.STATUS))}</td>` : ''}
+          ${extra ? `<td class="report-event-time">${esc(extra.value(record))}</td>` : ''}
           <td><button class="row-arrow" type="button" aria-label="查看工单 ${esc(id)}" data-action="open-ticket" data-uid="${esc(record.uid)}">${icon('chevron', 17)}</button></td>
         </tr>`;
       }).join('')}</tbody></table></div>`;
@@ -249,9 +256,12 @@
     const open = state.snapshot.records.filter((record) => record.work.status !== 'closed').sort(F.activeSort);
     const days = F.trend(state.snapshot.records, state.end, state.range, at);
     const dateDescription = `<span class="date-caption">${icon('clock', 16)}<span><time id="duty-clock">${F.stamp(at)}</time><span class="dashboard-tz">（北京时间）</span></span></span>`;
-    main.innerHTML = titleMarkup('值班工作台', dateDescription, allowed('csv.import') ? `<a class="button primary" href="#import">${icon('upload', 17)}导入 CSV</a>` : '') + metrics(at) +
+    const actions = `<a class="button secondary" href="#report">${icon('file', 17)}工单报表</a>` +
+      (allowed('csv.import') ? `<a class="button primary" href="#import">${icon('upload', 17)}导入 CSV</a>` : '');
+    main.innerHTML = titleMarkup('值班工作台', dateDescription, actions) + metrics(at) +
       `<div class="duty-queue-layout"><section class="panel queue-panel" aria-labelledby="queue-title"><div class="panel-heading"><div><h2 id="queue-title">优先队列 <span>${number.format(open.length)}</span></h2><p>按优先级与处置截止时间排序</p></div><a class="text-link" href="#tickets" data-action="all-tickets">全部工单${icon('arrow', 16)}</a></div>
       ${table(open.slice(0, 5), at)}</section>${queueFocus(open, at)}</div>
+      ${reports.dashboard(state.end, state.range)}
       <div class="duty-analytics"><section class="panel trend-panel duty-trend" aria-labelledby="trend-title">
         <div class="panel-heading trend-heading"><div><h2 id="trend-title">告警与工单趋势</h2><p>${dayLabel(days[0].date, true)} 至 ${dayLabel(state.end, true)}</p></div>
         <div class="chart-options"><label class="end-date"><span class="sr-only">统计截止日期</span><input id="dashboard-end" type="date" value="${state.end}" min="1900-02-01" max="${today}"></label>
@@ -279,14 +289,9 @@
     plot.addEventListener('click', (event) => showDay(event.target));
   }
   function matchingTickets(at) {
-    const { query, source, status, queue } = state.filters;
-    const term = query.trim().toLocaleLowerCase();
-    return state.snapshot.records.filter((record) => {
-      if (source && record.source !== source) return false;
-      if (status && record.work.status !== status) return false;
-      if (queue && !F.matches(record, queue, at, state.snapshot.account.id)) return false;
-      return !term || [record.work.impact, ownerName(record.work), ...Object.values(record.fields)].some((cell) => cell.toLocaleLowerCase().includes(term));
-    });
+    const filters = state.filters;
+    return state.snapshot.records.filter((record) => F.matches(record, filters.queue, at, state.snapshot.account.id) &&
+      R.matches(record, filters, ownerName(record.work)));
   }
   function renderTicketResults(at = F.now(state.snapshot), matches = matchingTickets(at)) {
     const { queue } = state.filters;
@@ -311,11 +316,14 @@
   }
   function renderTickets() {
     const widget = '<option value="">全部工单状态</option>' + Object.entries(F.statuses).map(([key, value]) => `<option value="${key}" ${state.filters.status === key ? 'selected' : ''}>${value}</option>`).join('');
-    main.innerHTML = titleMarkup('工单列表', '按告警来源与处置状态查找工单。', allowed('ticket.create') ? button('new-ticket', '新建工单', 'plus', 'primary') : '') +
-      `<section class="panel ticket-panel" aria-label="工单搜索与结果"><div class="filters">
+    const priorities = '<option value="">全部优先级</option>' + Object.keys(F.priorities).map((key) => `<option value="${key}" ${state.filters.priority === key ? 'selected' : ''}>${key}</option>`).join('');
+    const actions = `<a class="button secondary" href="#association">时间预关联</a>` + (allowed('ticket.create') ? button('new-ticket', '新建工单', 'plus', 'primary') : '');
+    main.innerHTML = titleMarkup('工单列表', '按告警来源、处置状态或优先级查找工单。', actions) +
+      `<section class="panel ticket-panel" aria-label="工单搜索与结果"><div class="filters report-field-filters">
       <label class="search-field">${icon('search', 18)}<input id="ticket-search" type="search" value="${esc(state.filters.query)}" placeholder="搜索工单 ID、现象、负责人或字段"><span class="sr-only">搜索工单</span></label>
       <label><span class="sr-only">告警来源</span><select id="ticket-source">${sourceOptions(state.filters.source, '全部来源')}</select></label>
-      <label><span class="sr-only">工单状态</span><select id="ticket-status">${widget}</select></label>${button('clear-filters', '清除筛选')}
+      <label><span class="sr-only">工单状态</span><select id="ticket-status">${widget}</select></label>
+      <label><span class="sr-only">优先级</span><select id="ticket-priority">${priorities}</select></label>${button('clear-filters', '清除筛选')}
       </div><div id="ticket-results"></div></section>`;
     renderTicketResults();
   }
@@ -641,6 +649,7 @@
     const candidates = state.snapshot.records.filter((item) => item.uid !== record.uid && !ids.includes(item.uid)).sort(F.activeSort);
     const linked = ids.map((uid) => state.snapshot.records.find((item) => item.uid === uid)).filter(Boolean);
     return `<section class="detail-card link-detail"><h3>关联工单</h3><p>关联适用于可能同因或互相影响的告警。各工单保留自己的事件 ID、生命周期与统计。</p>
+      <a class="text-link" href="#association?ticket=${encodeURIComponent(record.uid)}" data-action="association-ticket">查看同集群时间预关联${icon('arrow', 16)}</a>
       ${linked.length ? `<ul class="linked-list">${linked.map((item) => `<li><div>${sourceBadge(item.source)}<button class="ticket-link" type="button" data-action="open-ticket" data-uid="${esc(item.uid)}">${esc(D.valueOf(item, D.SYMPTOM) || D.valueOf(item, D.ID))}</button><span class="ticket-id">${esc(D.valueOf(item, D.ID))}</span></div>${allowed('ticket.links') ? `<button class="button secondary" type="button" data-action="unlink-ticket" data-target="${esc(item.uid)}">解除关联</button>` : ''}</li>`).join('')}</ul>` : '<p class="quiet link-empty">暂无关联工单</p>'}
       ${allowed('ticket.links') && candidates.length ? `<form id="link-form"><label class="editor-field"><span>选择另一条工单</span><select name="target" required><option value="">请选择工单</option>${candidates.map((item) => `<option value="${esc(item.uid)}">${esc(D.sources[item.source].short + ' · ' + D.valueOf(item, D.ID) + ' · ' + D.valueOf(item, D.SYMPTOM))}</option>`).join('')}</select></label><button type="submit" class="button primary">${icon('plus', 16)}建立关联</button></form>` : ''}</section>`;
   }
@@ -809,7 +818,7 @@
   }
 
   function render() {
-    const current = pages[state.page];
+    const current = pages[state.page] ?? extraPages[state.page];
     if (!state.snapshot) return;
     const account = state.snapshot.account;
     navigation.innerHTML = Object.entries(pages).filter(([key]) => key !== 'import' || allowed('csv.import')).map(([key, page]) => `<a href="#${key}" class="nav-link ${state.page === key ? 'active' : ''}" ${state.page === key ? 'aria-current="page"' : ''}>${icon(page.icon, 19)}<span>${page.nav}</span></a>`).join('') +
@@ -823,16 +832,19 @@
     if (state.page === 'tickets') renderTickets();
     if (state.page === 'import') renderImport();
     if (state.page === 'batches') renderBatches();
+    if (Object.hasOwn(extraPages, state.page)) reports.render(state.page);
   }
   function setRoute() {
-    const path = window.location.hash.slice(1);
-    if (!Object.hasOwn(pages, path)) return;
+    const [hash, query] = window.location.hash.slice(1).split('?', 2);
+    const path = hash || (window.location.pathname === '/v2/report' ? 'report' : 'dashboard');
+    if (!(Object.hasOwn(pages, path) || Object.hasOwn(extraPages, path))) return;
     if (path === 'import' && !allowed('csv.import')) {
       window.location.hash = 'dashboard';
       return;
     }
     const changed = state.page !== path;
     state.page = path;
+    if (Object.hasOwn(extraPages, path)) reports.enter(path, new URLSearchParams(query));
     render();
     if (changed) {
       window.scrollTo(0, 0);
@@ -840,7 +852,7 @@
     }
   }
   function clearFilters() {
-    state.filters = { query: '', source: '', status: '', queue: '', page: 1 };
+    state.filters = { query: '', source: '', status: '', priority: '', queue: '', page: 1 };
   }
 
   function refreshClock() {
@@ -879,6 +891,7 @@
     if (!target || !state.snapshot) return;
     switch (target.dataset.action) {
       case 'sign-out':
+        reports.cancelConfirmation();
         D.request('session/logout', {}).then(() => window.location.replace('/login')).catch((error) => notify(error.message));
         break;
       case 'range':
@@ -953,6 +966,13 @@
       case 'new-ticket':
         openEditor();
         break;
+      case 'association-ticket':
+        event.preventDefault();
+        if (!state.editor?.waiting) {
+          dialog.close();
+          window.location.hash = target.hash;
+        }
+        break;
       case 'close-editor':
         if (!state.editor?.waiting) dialog.close();
         break;
@@ -998,8 +1018,8 @@
     if (target.id === 'dashboard-end' && D.datePart(target.value) && target.validity.valid) {
       state.end = target.value;
       renderDashboard();
-    } else if (target.id === 'ticket-source' || target.id === 'ticket-status') {
-      state.filters[target.id === 'ticket-source' ? 'source' : 'status'] = target.value;
+    } else if (['ticket-source', 'ticket-status', 'ticket-priority'].includes(target.id)) {
+      state.filters[target.id.slice(7)] = target.value;
       state.filters.page = 1;
       renderTicketResults();
     } else if (target.id === 'import-source' || target.id === 'import-sheet') {
@@ -1042,7 +1062,9 @@
   });
   dialog.addEventListener('close', () => { if (!dialog.open) state.editor = null; });
   window.addEventListener('hashchange', setRoute);
-  compactPlot.addEventListener('change', () => { if (state.snapshot && state.page === 'dashboard') renderDashboard(); });
+  compactPlot.addEventListener('change', () => {
+    if (state.snapshot && (state.page === 'dashboard' || state.page === 'report')) render();
+  });
   document.addEventListener('visibilitychange', refreshClock);
 
   async function start() {
@@ -1057,7 +1079,7 @@
     }
     state.end = F.day(F.now(state.snapshot));
     setRoute();
-    render();
+    if (!navigation.childElementCount) render();
     window.setInterval(refreshClock, 30_000);
   }
   start();

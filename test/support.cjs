@@ -112,16 +112,18 @@ async function testService(t) {
     return response;
   }
 
+  function issuedSession(response) {
+    const bearer = response.headers['set-cookie'].find((header) => header.startsWith('__Host-incident_session='));
+    assert.match(bearer, /^__Host-incident_session=[\w-]{43}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200$/u);
+    return { account: response.json.account, cookie: bearer.split(';', 1)[0] };
+  }
+
   async function login(username, password) {
-    const response = await api('session/login', { username, password });
-    const header = response.headers['set-cookie'][0];
-    assert.match(header, /^__Host-incident_session=[\w-]{43}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200$/u);
-    return { account: response.json.account, cookie: header.split(';', 1)[0] };
+    return issuedSession(await api('session/login', { username, password }));
   }
 
   async function changePassword(session, currentPassword = temporary, password = permanent) {
-    const response = await api('session/password', { currentPassword, password }, session.cookie);
-    return { account: response.json.account, cookie: response.headers['set-cookie'][0].split(';', 1)[0] };
+    return issuedSession(await api('session/password', { currentPassword, password }, session.cookie));
   }
 
   async function addAccount(admin, username, role, displayName) {

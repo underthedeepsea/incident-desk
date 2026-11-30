@@ -12,6 +12,7 @@ const { RequestError, revisionOf, findTicket, changeWork, editFields, changeLink
 const F = require('./v2/workflow.js');
 
 const cookieName = '__Host-incident_session';
+const bindingCookieName = '__Host-incident_session_binding';
 const ticketPermissions = { action: permission.action, fields: permission.fields, links: permission.links };
 const headers = {
   'Cache-Control': 'no-store',
@@ -25,6 +26,7 @@ const files = {
   '/login': ['login.html', 'text/html'],
   '/accounts': ['manage.html', 'text/html'],
   '/v2/': ['index.html', 'text/html'],
+  '/v2/report': ['index.html', 'text/html'],
   '/v2/index.html': ['index.html', 'text/html'],
   '/v2/styles.css': ['styles.css', 'text/css'],
   '/v2/duty.css': ['duty.css', 'text/css'],
@@ -33,6 +35,9 @@ const files = {
   '/v2/workflow.js': ['workflow.js', 'text/javascript'],
   '/v2/login.js': ['login.js', 'text/javascript'],
   '/v2/manage.js': ['manage.js', 'text/javascript'],
+  '/v2/report-data.js': ['report-data.js', 'text/javascript'],
+  '/v2/reports.js': ['reports.js', 'text/javascript'],
+  '/v2/reports.css': ['reports.css', 'text/css'],
   '/v2/app.js': ['app.js', 'text/javascript']
 };
 
@@ -41,7 +46,14 @@ function sessionToken(request) {
     .find((part) => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 }
 
-const cookie = (token) => `${cookieName}=${token ?? ''}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${token ? sessionMs / 1000 : 0}`;
+function sessionCookies(token) {
+  const lifetime = `SameSite=Strict; Max-Age=${token ? sessionMs / 1000 : 0}`;
+  // Set the public binding first so a change can invalidate an old page before the bearer changes.
+  return [
+    `${bindingCookieName}=${sessionKey(token) ?? ''}; Path=/; Secure; ${lifetime}`,
+    `${cookieName}=${token ?? ''}; Path=/; Secure; HttpOnly; ${lifetime}`
+  ];
+}
 
 async function jsonBody(request, limit) {
   if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
@@ -121,7 +133,10 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
             accounts.context(token, file === 'manage.html' ? permission.manage : permission.view);
           } catch (error) {
             if (!(error instanceof RequestError) || error.code === 'forbidden') throw error;
-            redirect(response, error.code === 'password_change' ? '/login?password=1' : '/login');
+            const params = new URLSearchParams();
+            if (error.code === 'password_change') params.set('password', '1');
+            if (key === '/v2/report') params.set('next', 'report');
+            redirect(response, params.size ? '/login?' + params : '/login');
             return;
           }
         }
@@ -143,18 +158,18 @@ function serve({ host, port, filename, publicOrigin, slaHours }) {
         if (key === '/api/session/login') {
           const result = await accounts.login(await jsonBody(request, 16 * 1024));
           accounts.logout(token);
-          send(response, 200, { account: result.account }, { 'Set-Cookie': cookie(result.token) });
+          send(response, 200, { account: result.account }, { 'Set-Cookie': sessionCookies(result.token) });
           return;
         }
         if (key === '/api/session/logout') {
           accounts.logout(token);
-          send(response, 200, { ok: true }, { 'Set-Cookie': cookie() });
+          send(response, 200, { ok: true }, { 'Set-Cookie': sessionCookies() });
           return;
         }
         if (key === '/api/session/password') {
           accounts.context(token, 'session');
           const result = await accounts.changePassword(token, await jsonBody(request, 16 * 1024));
-          send(response, 200, { account: result.account }, { 'Set-Cookie': cookie(result.token) });
+          send(response, 200, { account: result.account }, { 'Set-Cookie': sessionCookies(result.token) });
           return;
         }
       }
