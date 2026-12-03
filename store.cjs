@@ -139,7 +139,10 @@ function createStore(db, accounts) {
           throw new StaleRevision(before, account, 'problems');
         }
         const result = problems.apply(before, command, account, F.now(before));
-        return { ...result, replayed: false, state: result.changed ? read() : before, account };
+        // Problem commands only write problem-domain tables. In this write transaction the
+        // ticket revision, records, histories, links and batches are still the same snapshot.
+        const state = result.changed ? { ...before, ...problems.read() } : before;
+        return { ...result, replayed: false, state, account };
       });
     },
     change(sessionToken, permission, expectedRevision, transform) {
